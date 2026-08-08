@@ -89,13 +89,15 @@ else
     echo -e "${YELLOW}⚠ .env file already exists${NC}"
 fi
 
-# Setup cron job
+# Setup cron jobs
 echo ""
 echo "========================================"
 echo "Cron Job Setup"
 echo "========================================"
 echo ""
-echo "Would you like to schedule the agent to run daily at 6:00 AM? (y/n)"
+echo "Would you like to schedule the agents? (y/n)"
+echo "  - Daily job search at 6:00 AM"
+echo "  - Monthly conference research on the 1st of each month"
 read -r response
 
 if [[ "$response" =~ ^([yY][eE][sS]|[yY])$ ]]; then
@@ -116,29 +118,60 @@ python3 "$MAIN_SCRIPT" >> "$AGENT_DIR/logs/cron.log" 2>&1
 EOF
     chmod +x "$WRAPPER_SCRIPT"
     
+    # Create monthly conference wrapper
+    MONTHLY_WRAPPER="$SCRIPT_DIR/run_monthly_conference.sh"
+    cat > "$MONTHLY_WRAPPER" << EOF
+#!/bin/bash
+# Wrapper script for monthly conference research
+
+# Load environment variables
+if [ -f "$ENV_FILE" ]; then
+    export \$(cat "$ENV_FILE" | grep -v '^#' | xargs)
+fi
+
+# Run the monthly conference research
+cd "$AGENT_DIR"
+python3 monthly_conference_research.py >> "$AGENT_DIR/logs/conference_cron.log" 2>&1
+EOF
+    chmod +x "$MONTHLY_WRAPPER"
+    
     # Create logs directory
     mkdir -p "$AGENT_DIR/logs"
     
     # Add to crontab
-    CRON_JOB="0 6 * * * $WRAPPER_SCRIPT"
+    DAILY_JOB="0 6 * * * $WRAPPER_SCRIPT"
+    MONTHLY_JOB="0 6 1 * * $MONTHLY_WRAPPER"
     
-    # Check if cron job already exists
+    # Check if cron jobs already exist
+    CRON_EXISTS=false
     if crontab -l 2>/dev/null | grep -q "$WRAPPER_SCRIPT"; then
-        echo -e "${YELLOW}⚠ Cron job already exists${NC}"
-    else
-        # Add new cron job
-        (crontab -l 2>/dev/null; echo "$CRON_JOB") | crontab -
-        echo -e "${GREEN}✓ Cron job added successfully${NC}"
-        echo "  Scheduled to run daily at 6:00 AM"
+        echo -e "${YELLOW}⚠ Daily cron job already exists${NC}"
+        CRON_EXISTS=true
+    fi
+    
+    if crontab -l 2>/dev/null | grep -q "$MONTHLY_WRAPPER"; then
+        echo -e "${YELLOW}⚠ Monthly cron job already exists${NC}"
+        CRON_EXISTS=true
+    fi
+    
+    if [ "$CRON_EXISTS" = false ]; then
+        # Add new cron jobs
+        (crontab -l 2>/dev/null; echo "$DAILY_JOB"; echo "$MONTHLY_JOB") | crontab -
+        echo -e "${GREEN}✓ Cron jobs added successfully${NC}"
+        echo "  Daily: Job search at 6:00 AM"
+        echo "  Monthly: Conference research on 1st of month at 6:00 AM"
     fi
     
     echo ""
     echo "To view your cron jobs: crontab -l"
     echo "To edit your cron jobs: crontab -e"
-    echo "Logs will be saved to: $AGENT_DIR/logs/cron.log"
+    echo "Logs:"
+    echo "  - Daily jobs: $AGENT_DIR/logs/cron.log"
+    echo "  - Monthly conference: $AGENT_DIR/logs/conference_cron.log"
 else
-    echo "Skipping cron setup. You can run the agent manually:"
-    echo "  cd $AGENT_DIR && python3 main.py"
+    echo "Skipping cron setup. You can run the agents manually:"
+    echo "  Daily jobs: cd $AGENT_DIR && python3 main.py"
+    echo "  Monthly conference: $SCRIPT_DIR/run_monthly_conference.sh"
 fi
 
 # Test run (optional)
